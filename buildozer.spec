@@ -34,6 +34,10 @@ android.permissions = READ_MEDIA_AUDIO,(name=android.permission.READ_EXTERNAL_ST
 # Google Play requires new apps and updates to target Android 16 (API 36)
 # from 31 Aug 2026.
 android.api = 36
+# Pin stable build-tools. Left unset, buildozer picks the highest listed
+# version, which can be an unreleased "38.0.0rc2" that sdkmanager can't
+# download ("Aidl not found").
+android.build_tools_version = 36.1.0
 android.minapi = 24
 android.ndk_api = 24
 # 64-bit only. Play requires 64-bit and nearly every phone in use has it.
