@@ -20,7 +20,7 @@ fullscreen = 0
 
 # icon.filename = %(source.dir)s/assets/icon.png  # drop a 512x512 PNG in assets/ and uncomment
 
-android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_AUDIO
+android.permissions = READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,READ_MEDIA_AUDIO,RECORD_AUDIO
 android.api = 34
 android.minapi = 24
 android.ndk_api = 24
