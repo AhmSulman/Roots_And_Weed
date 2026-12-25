@@ -346,3 +346,8 @@
                     on_release: root.use_converted_in_analyzer()
                     disabled: not root.converted_wav_path
                     pos_hint: {"center_x": 0.5}
+
+                # Takes the leftover height so the content sits at the top
+                # (a vertical BoxLayout otherwise stacks fixed-height rows
+                # from the bottom, pushing the last button under the tab bar).
+                Widget:
