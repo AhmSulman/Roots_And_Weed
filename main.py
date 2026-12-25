@@ -29,11 +29,8 @@ from okf.live_input import MAX_SECONDS, LiveKeySession, request_mic_permission
 from okf.decode import SUPPORTED_EXTENSIONS
 from okf.mp3_convert import ConversionError, convert_to_wav
 from okf.separation import is_torch_available, separate_desktop, separate_dsp
+from okf.storage import browse_root, request_storage_permission, sub_dir
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_DIR = os.path.join(APP_DIR, "okf_output")
-CONVERTED_DIR = os.path.join(OUTPUT_DIR, "converted")
-RECORDINGS_DIR = os.path.join(OUTPUT_DIR, "recordings")
 
 
 def uses_desktop_separation():
@@ -151,12 +148,23 @@ class RootWidget(BoxLayout):
     def open_audio_chooser(self):
         self._fm_mode = "audio"
         self.file_manager.ext = SUPPORTED_EXTENSIONS
-        self.file_manager.show(os.path.expanduser("~"))
+        request_storage_permission(self._show_file_manager)
 
     def open_convert_chooser(self):
         self._fm_mode = "convert"
         self.file_manager.ext = [e for e in SUPPORTED_EXTENSIONS if e != ".wav"]
-        self.file_manager.show(os.path.expanduser("~"))
+        request_storage_permission(self._show_file_manager)
+
+    @mainthread
+    def _show_file_manager(self, granted):
+        if not granted:
+            message = "Storage permission is needed to open audio files."
+            if self._fm_mode == "convert":
+                self.convert_status_text = message
+            else:
+                self.status_text = message
+            return
+        self.file_manager.show(browse_root())
 
     def exit_file_manager(self, *args):
         self.file_manager.close()
@@ -184,9 +192,8 @@ class RootWidget(BoxLayout):
 
     def _convert_thread(self, source):
         try:
-            os.makedirs(CONVERTED_DIR, exist_ok=True)
             base = os.path.splitext(os.path.basename(source))[0]
-            out_path = os.path.join(CONVERTED_DIR, f"{base}.wav")
+            out_path = os.path.join(sub_dir("converted"), f"{base}.wav")
             convert_to_wav(source, out_path)
             self._on_conversion_done(out_path, None)
         except ConversionError as e:
@@ -270,23 +277,23 @@ class RootWidget(BoxLayout):
 
     def _separate_thread(self, filepath, desktop_mode):
         try:
-            os.makedirs(OUTPUT_DIR, exist_ok=True)
+            out_dir = sub_dir("stems")
             if desktop_mode:
-                stems = separate_desktop(filepath, OUTPUT_DIR)
+                stems = separate_desktop(filepath, out_dir)
             else:
-                stems = separate_dsp(filepath, OUTPUT_DIR)
-            self._on_separation_done(stems, None)
+                stems = separate_dsp(filepath, out_dir)
+            self._on_separation_done(stems, out_dir, None)
         except Exception as e:
-            self._on_separation_done(None, str(e))
+            self._on_separation_done(None, None, str(e))
 
     @mainthread
-    def _on_separation_done(self, stems, error):
+    def _on_separation_done(self, stems, out_dir, error):
         self.is_busy = False
         if error:
             self.status_text = f"Separation error: {error}"
             return
         names = ", ".join(stems.keys())
-        self.status_text = f"Stems ready in {OUTPUT_DIR}: {names}"
+        self.status_text = f"Stems ready in {out_dir}: {names}"
 
 
     # -- Live microphone key detection ---------------------------------------
@@ -307,8 +314,7 @@ class RootWidget(BoxLayout):
     def start_live(self):
         if self.live_running:
             return
-        os.makedirs(RECORDINGS_DIR, exist_ok=True)
-        save_path = os.path.join(RECORDINGS_DIR, f"live_{time.strftime('%Y%m%d_%H%M%S')}.wav")
+        save_path = os.path.join(sub_dir("recordings"), f"live_{time.strftime('%Y%m%d_%H%M%S')}.wav")
         self.live_key_text = "…"
         self.live_detail_text = ""
         self.live_progress = 0
