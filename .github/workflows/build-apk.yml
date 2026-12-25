@@ -3,12 +3,13 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch: {}
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -17,7 +18,7 @@ jobs:
       # layers on an `add-apt-repository ppa:openjdk-r/ppa` step that 404s
       # (an abandoned Launchpad PPA, unrelated to this repo). The official
       # image already ships a working JDK, so we skip that layer entirely.
-      - name: Build APK with buildozer (official Kivy Docker image)
+      - name: Build debug APK (official Kivy Docker image)
         run: |
           # The image runs as a non-root user; let it write .buildozer/ and bin/
           # into the bind-mounted checkout.
@@ -40,3 +41,45 @@ jobs:
           name: okf-debug-apk
           path: ${{ steps.find_apk.outputs.apk_path }}
           retention-days: 30
+
+      # Signed release bundle for Google Play. Runs only once the upload key
+      # is stored as repository secrets (see docs/PLAY_STORE.md):
+      #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      - name: Build signed release AAB
+        id: release
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No signing secrets configured; skipping the release bundle."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p .keystore
+          echo "$KEYSTORE_B64" | base64 -d > .keystore/upload.jks
+          chmod -R a+rwX "${{ github.workspace }}"
+          docker run --rm \
+            -v "${{ github.workspace }}":/home/user/hostcwd \
+            -e P4A_RELEASE_KEYSTORE=/home/user/hostcwd/.keystore/upload.jks \
+            -e P4A_RELEASE_KEYSTORE_PASSWD="$KEYSTORE_PASSWORD" \
+            -e P4A_RELEASE_KEYALIAS="$KEY_ALIAS" \
+            -e P4A_RELEASE_KEYALIAS_PASSWD="$KEY_PASSWORD" \
+            ghcr.io/kivy/buildozer:latest \
+            android release
+          rm -f .keystore/upload.jks
+          aab_path=$(find bin -name "*.aab" | head -n 1)
+          if [ -z "$aab_path" ]; then echo "::error::No AAB produced in bin/"; exit 1; fi
+          echo "aab_path=$aab_path" >> "$GITHUB_OUTPUT"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release AAB artifact
+        if: steps.release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: okf-release-aab
+          path: ${{ steps.release.outputs.aab_path }}
+          retention-days: 90

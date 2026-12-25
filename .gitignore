@@ -17,3 +17,8 @@ tests/__pycache__/
 
 # Local reference audio (large)
 solaceAm.wav
+
+# Android signing keys: never commit
+.keystore/
+*.jks
+*.keystore
