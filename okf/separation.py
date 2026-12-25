@@ -21,7 +21,7 @@ import wave
 
 import numpy as np
 
-from okf.audio_analysis import load_wav
+from okf.decode import decode
 
 
 def is_torch_available():
@@ -52,6 +52,15 @@ def separate_desktop(filepath, out_dir, model_name="htdemucs"):
     from demucs.separate import main as demucs_main
 
     os.makedirs(out_dir, exist_ok=True)
+    if not filepath.lower().endswith(".wav"):
+        # Demucs needs ffmpeg on PATH for anything but WAV; decode it ourselves
+        # (same base name, so the stem folder name below is unchanged).
+        from okf.mp3_convert import convert_to_wav
+
+        decoded_dir = os.path.join(out_dir, "_decoded")
+        base = os.path.splitext(os.path.basename(filepath))[0]
+        filepath = convert_to_wav(filepath, os.path.join(decoded_dir, f"{base}.wav"))
+
     demucs_main([
         "-n", model_name,
         "-o", out_dir,
@@ -153,7 +162,7 @@ def separate_dsp(filepath, out_dir, n_fft=2048, hop_length=512):
     os.makedirs(out_dir, exist_ok=True)
     stems = {}
 
-    y_stereo, sr = load_wav(filepath, target_sr=None, mono=False)
+    y_stereo, sr = decode(filepath, target_sr=None, mono=False)
     y_mono = y_stereo.mean(axis=1) if y_stereo.ndim > 1 else y_stereo
 
     S_complex = _stft_complex(y_mono, n_fft, hop_length)

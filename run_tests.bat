@@ -3,8 +3,8 @@ setlocal
 
 cd /d "%~dp0"
 
-echo Installing test dependencies (pytest, numpy, kivy, kivymd)...
-python -m pip install -q pytest numpy kivy kivymd
+echo Installing test dependencies (pytest, numpy, kivy, kivymd, audio I/O)...
+py -3.12 -m pip install -q pytest numpy kivy kivymd soundfile imageio-ffmpeg sounddevice
 if errorlevel 1 (
     echo Failed to install dependencies.
     exit /b 1
@@ -12,7 +12,7 @@ if errorlevel 1 (
 
 echo.
 echo Running OKF test suite...
-python -m pytest tests -v
+py -3.12 -m pytest tests -v
 set TEST_RESULT=%errorlevel%
 
 echo.

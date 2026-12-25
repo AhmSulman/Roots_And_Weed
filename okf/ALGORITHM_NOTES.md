@@ -29,18 +29,35 @@ dependency that *does* have a stable, official p4a recipe.
 
 ## What changed algorithmically (not just "removed a library")
 
-**1. BPM — octave-error correction.**
+**1. BPM — octave choice and drifting tempo.**
 The original calls `librosa.beat.beat_track` directly and trusts its output.
-Beat trackers (including librosa's) are well known to occasionally lock onto
-half or double the perceptual tempo — e.g. a song that's "really" 140 BPM
-autocorrelates just as strongly (sometimes more strongly) at 70 BPM, because
-every other beat is also a local onset peak. The rewrite computes the
-autocorrelation of the onset-strength envelope, picks the strongest peak in a
-wide 50–220 BPM window, then explicitly re-scores the `1x`, `2x`, and `0.5x`
-candidates against the same autocorrelation curve and keeps whichever the
-data actually supports best. This is a standard mitigation in tempo-tracking
-literature (Percival & Tzanetakis-style octave correction), and it's cheap:
-three lookups against an array we already computed.
+Beat trackers are well known to lock onto half or double the felt tempo.
+The first rewrite re-scored 1x/2x/0.5x against one whole-track
+autocorrelation, but in practice that rarely changed anything: the peak it
+started from was by definition the best-supported, and on a real improvised
+A-minor piece (felt ≈ 92 BPM) it reported 184 — the eighth notes.
+
+`estimate_tempo_details()` now:
+- builds the onset envelope from 36 log-spaced bands, log-compressed against
+  the loudest bin (the old `20*log10(S + 1e-6)` let -120 dB noise-floor
+  flutter count as onsets), plus a separate **low band (< 250 Hz)** — bass
+  and kick mark the felt beat while the full band is dominated by
+  subdivisions;
+- uses a **tempogram** (autocorrelation of 8 s windows, 2 s apart) instead of
+  one global autocorrelation, so a performance without a metronome, whose
+  tempo drifts, still has a measurable local beat;
+- scores every power-of-two octave of the dominant period by full-band +
+  low-band support times a mild log-normal prior around 120 BPM, starting
+  from the fastest and dropping an octave only if it wins by >10% (a pure
+  pulse supports its half-tempo equally, so ties go to the faster level);
+- tracks the beat per window within ±25% of the choice (parabolic peak
+  interpolation — whole-frame lags alone quantize to ~7% steps) and reports
+  the **median** plus the 10th–90th percentile range and a tempo curve.
+  ±4% of the median over 80% of the track counts as "steady".
+
+Verified on synthetic click tracks 70–170 BPM (exact octave), quarter-note
+bass under eighth-note hats (reports the bass tempo), and an 80→110 BPM
+accelerando (monotone curve) — see `tests/test_tempo_and_live.py`.
 
 **2. Key detection — correlation instead of dot product.**
 The original scores the Krumhansl-Schmuckler profiles with a raw dot product:
@@ -65,15 +82,34 @@ algorithm is failing. Surfacing `key_confidence` (score gap between 1st and
 visible information the UI can show the user ("F# Minor, or possibly A
 Major") instead of asserting false certainty.
 
-**4. WAV-only input, on purpose.**
-Dropping `audioread`/`soundfile` means MP3/FLAC/etc. aren't decoded
-in-process anymore. Rather than pull in a heavier decode path (which reopens
-the Android build-fragility problem), the analyzer expects WAV in, and the
-app's **Convert** tab (`okf/mp3_convert.py`) handles turning MP3 into WAV
-before analysis: a system `ffmpeg` subprocess on desktop, and Android's own
-`MediaExtractor`/`MediaCodec` (via pyjnius) on-device — the same hardware/
-software MP3 decoder every phone already ships with, so no ffmpeg binary or
-extra native dependency has to travel inside the APK.
+**4. Key detection — chroma that resolves bass notes, better profiles.**
+A synthetic test set of real note combinations (I-IV-V-I, I-vi-IV-V, ii-V-I,
+i-iv-V-i, i-iv-v-i, i-VI-III-VII and scales in all 24 keys, 5-partial
+tones) scored only 52/96 with the original method. Causes and fixes:
+- *Bass in the wrong bin.* With a 2048-point FFT at 22.05 kHz bins are
+  10.8 Hz apart while low notes are ~4 Hz apart: C#2 (69.3 Hz) landed in the
+  bin labelled C, so keys shifted by a semitone depending on the tonic. Key
+  detection now runs its own 8192-point STFT (2.7 Hz bins; the hop grows to
+  2048, so cost is unchanged — key needs no time resolution).
+- *High octaves outweighed fundamentals.* Summing every bin into its pitch
+  class lets a semitone at 4 kHz (~22 bins) swamp one at 100 Hz (<1 bin).
+  `_key_chroma()` takes the peak bin per semitone from A1 to 2 kHz (or
+  interpolates where a semitone is narrower than a bin), then folds.
+- *Profiles.* Krumhansl-Kessler (1982) probe-tone profiles drift towards the
+  dominant key; Albrecht & Shanahan (2013) corpus profiles do not.
+Result: every unambiguous case correct (`tests/test_key_detection.py`).
+The Aeolian loop i-VI-III-VII is the exception by nature — Am-F-C-G *is*
+C major's vi-IV-I-V — so the app always shows the **relative key** next to
+the result, and a High/Medium/Low **confidence label**.
+
+**5. Every audio format, decoded in memory.**
+`okf/decode.py` turns any file into one float32 array + sample rate:
+WAV via the built-in parser (PCM 8–32-bit, float, extensible — no
+dependency, so Android always has it); on Android everything else goes
+through the OS `MediaExtractor`/`MediaCodec` (whatever the phone can play);
+on desktop `soundfile` (MP3, FLAC, OGG/Opus, AIFF…) and then ffmpeg — on
+PATH, or the binary shipped in the `imageio-ffmpeg` wheel — for M4A/AAC, WMA,
+WebM and the rest. The Convert tab is now just "export as WAV".
 
 ## What's intentionally *not* claimed to be equivalent
 

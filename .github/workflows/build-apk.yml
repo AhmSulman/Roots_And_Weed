@@ -3,30 +3,35 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch: {}
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
-      # Run the official Kivy buildozer image directly instead of a
-      # third-party wrapper action: the ArtemSBulgakov/buildozer-action image
-      # layers on an `add-apt-repository ppa:openjdk-r/ppa` step that 404s
-      # (an abandoned Launchpad PPA, unrelated to this repo). The official
-      # image already ships a working JDK, so we skip that layer entirely.
-      - name: Build APK with buildozer (official Kivy Docker image)
-        run: |
-          docker run --rm \
-            -v "${{ github.workspace }}":/home/user/hostcwd \
-            ghcr.io/kivy/buildozer:latest \
-            android debug
+      # SDK/NDK downloads (~3 GB) are cached between runs.
+      - name: Cache Android SDK/NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildozer-global
+          key: buildozer-global-${{ hashFiles('buildozer.spec') }}
+          restore-keys: buildozer-global-
+
+      # Uses the official Kivy buildozer image (see the script for why it
+      # retries once). Not the ArtemSBulgakov/buildozer-action wrapper: its
+      # image adds an `add-apt-repository ppa:openjdk-r/ppa` step that 404s.
+      - name: Build debug APK (official Kivy Docker image)
+        run: bash .github/scripts/build-android.sh debug
 
       - name: Locate built APK
         id: find_apk
         run: |
           apk_path=$(find bin -name "*.apk" | head -n 1)
+          if [ -z "$apk_path" ]; then echo "::error::No APK produced in bin/"; exit 1; fi
           echo "apk_path=$apk_path" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
@@ -35,3 +40,40 @@ jobs:
           name: okf-debug-apk
           path: ${{ steps.find_apk.outputs.apk_path }}
           retention-days: 30
+
+      # Signed release bundle for Google Play. Runs only once the upload key
+      # is stored as repository secrets (see docs/PLAY_STORE.md):
+      #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      #   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      - name: Build signed release AAB
+        id: release
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No signing secrets configured; skipping the release bundle."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p .keystore
+          echo "$KEYSTORE_B64" | base64 -d > .keystore/upload.jks
+          export P4A_RELEASE_KEYSTORE=/home/user/hostcwd/.keystore/upload.jks
+          status=0
+          bash .github/scripts/build-android.sh release || status=$?
+          rm -f .keystore/upload.jks
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          aab_path=$(find bin -name "*.aab" | head -n 1)
+          if [ -z "$aab_path" ]; then echo "::error::No AAB produced in bin/"; exit 1; fi
+          echo "aab_path=$aab_path" >> "$GITHUB_OUTPUT"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release AAB artifact
+        if: steps.release.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: okf-release-aab
+          path: ${{ steps.release.outputs.aab_path }}
+          retention-days: 90
