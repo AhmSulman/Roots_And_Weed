@@ -13,7 +13,9 @@ version = 0.1.0
 # build of PyTorch and no python-for-android recipe for it. Stem separation
 # on-device uses the pure-NumPy DSP fallback in okf/separation.py instead.
 # See okf/ALGORITHM_NOTES.md.
-requirements = python3,kivy==2.3.0,kivymd==1.2.0,numpy,pillow
+# Kivy 2.3.2+ is required: p4a master builds Python 3.14, and older Kivy
+# fails to compile against the 3.13+ C API and against NDK r28 clang.
+requirements = python3,kivy==2.3.2,kivymd==1.2.0,numpy,pillow
 
 orientation = portrait
 fullscreen = 0
@@ -26,6 +28,10 @@ android.minapi = 24
 android.ndk_api = 24
 android.archs = arm64-v8a,armeabi-v7a
 android.allow_backup = True
+
+# CI runs non-interactively: auto-accept the Android SDK license, otherwise
+# sdkmanager skips build-tools and the build dies with "Aidl not found".
+android.accept_sdk_license = True
 
 p4a.branch = master
 

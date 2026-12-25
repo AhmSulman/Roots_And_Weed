@@ -3,7 +3,7 @@
 # are intentionally NOT there; see okf/ALGORITHM_NOTES.md for why.
 
 kivy>=2.3.0
-kivymd>=1.2.0
+kivymd==1.2.0  # the app uses the 1.x API; 2.0 removed it
 numpy>=1.24
 
 # Live microphone key detection (desktop). Android uses AudioRecord via pyjnius.
