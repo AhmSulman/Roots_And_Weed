@@ -9,6 +9,8 @@
             size: self.size
             radius: [12]
 
+<TempoCurveView>:
+
 <RootWidget>:
     orientation: "vertical"
     md_bg_color: app.theme_cls.bg_darkest
@@ -49,12 +51,13 @@
                 MDBoxLayout:
                     orientation: "horizontal"
                     size_hint_y: None
-                    height: "120dp"
+                    height: "170dp"
                     spacing: "16dp"
 
                     MDCard:
                         orientation: "vertical"
                         padding: "16dp"
+                        spacing: "2dp"
                         radius: [12]
                         elevation: 1
 
@@ -70,9 +73,23 @@
                             font_style: "H4"
                             bold: True
 
+                        TempoCurveView:
+                            curve: root.tempo_curve
+                            median: root.tempo_median
+                            size_hint_y: None
+                            height: "22dp"
+
+                        MDLabel:
+                            text: root.bpm_detail_text
+                            theme_text_color: "Secondary"
+                            font_style: "Caption"
+                            size_hint_y: None
+                            height: "36dp"
+
                     MDCard:
                         orientation: "vertical"
                         padding: "16dp"
+                        spacing: "2dp"
                         radius: [12]
                         elevation: 1
 
@@ -88,6 +105,17 @@
                             font_style: "H4"
                             bold: True
 
+                        Widget:
+                            size_hint_y: None
+                            height: "22dp"
+
+                        MDLabel:
+                            text: root.key_detail_text
+                            theme_text_color: "Secondary"
+                            font_style: "Caption"
+                            size_hint_y: None
+                            height: "36dp"
+
                 MDLabel:
                     text: root.confidence_text
                     theme_text_color: "Secondary"
@@ -102,8 +130,8 @@
                     spacing: "16dp"
 
                     MDRaisedButton:
-                        text: "Open WAV file"
-                        on_release: root.open_wav_chooser()
+                        text: "Open audio file"
+                        on_release: root.open_audio_chooser()
                         disabled: root.is_busy
                         size_hint_x: 1
 
@@ -128,6 +156,129 @@
                     height: "56dp"
 
         MDBottomNavigationItem:
+            name: "live"
+            text: "Live"
+            icon: "microphone"
+
+            MDBoxLayout:
+                orientation: "vertical"
+                padding: "24dp"
+                spacing: "16dp"
+
+                MDLabel:
+                    text: "Live key detection"
+                    font_style: "H5"
+                    bold: True
+                    size_hint_y: None
+                    height: "36dp"
+
+                MDLabel:
+                    text: root.live_status_text
+                    theme_text_color: "Secondary"
+                    font_style: "Body2"
+                    size_hint_y: None
+                    height: "48dp"
+                    text_size: self.width, None
+
+                MDCard:
+                    orientation: "vertical"
+                    padding: "20dp"
+                    spacing: "8dp"
+                    radius: [12]
+                    elevation: 1
+                    size_hint_y: None
+                    height: "200dp"
+
+                    MDLabel:
+                        text: "Key"
+                        theme_text_color: "Secondary"
+                        font_style: "Caption"
+                        size_hint_y: None
+                        height: "18dp"
+
+                    MDLabel:
+                        text: root.live_key_text
+                        font_style: "H3"
+                        bold: True
+                        halign: "center"
+
+                    MDLabel:
+                        text: root.live_detail_text
+                        theme_text_color: "Secondary"
+                        font_style: "Body2"
+                        halign: "center"
+                        size_hint_y: None
+                        height: "44dp"
+                        text_size: self.width, None
+
+                MDBoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: "20dp"
+                    spacing: "12dp"
+
+                    MDLabel:
+                        text: "Time"
+                        theme_text_color: "Secondary"
+                        font_style: "Caption"
+                        size_hint_x: None
+                        width: "44dp"
+
+                    MDProgressBar:
+                        value: root.live_progress
+                        pos_hint: {"center_y": 0.5}
+
+                    MDLabel:
+                        text: root.live_time_text
+                        theme_text_color: "Secondary"
+                        font_style: "Caption"
+                        size_hint_x: None
+                        width: "64dp"
+                        halign: "right"
+
+                MDBoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: "20dp"
+                    spacing: "12dp"
+
+                    MDLabel:
+                        text: "Level"
+                        theme_text_color: "Secondary"
+                        font_style: "Caption"
+                        size_hint_x: None
+                        width: "44dp"
+
+                    MDProgressBar:
+                        value: root.live_level
+                        color: app.theme_cls.accent_color
+                        pos_hint: {"center_y": 0.5}
+
+                    Widget:
+                        size_hint_x: None
+                        width: "64dp"
+
+                MDBoxLayout:
+                    orientation: "horizontal"
+                    size_hint_y: None
+                    height: "48dp"
+                    spacing: "16dp"
+
+                    MDRaisedButton:
+                        text: "Stop" if root.live_running else "Start listening"
+                        on_release: root.toggle_live()
+                        size_hint_x: 1
+
+                    MDRaisedButton:
+                        text: "Analyze recording"
+                        on_release: root.analyze_live_recording()
+                        disabled: root.live_running or not root.live_wav_path or root.is_busy
+                        md_bg_color: app.theme_cls.accent_color
+                        size_hint_x: 1
+
+                Widget:
+
+        MDBottomNavigationItem:
             name: "convert"
             text: "Convert"
             icon: "file-music"
@@ -138,14 +289,14 @@
                 spacing: "20dp"
 
                 MDLabel:
-                    text: "MP3 -> WAV converter"
+                    text: "Convert to WAV"
                     font_style: "H5"
                     bold: True
                     size_hint_y: None
                     height: "36dp"
 
                 MDLabel:
-                    text: "OKF's analyzer only reads WAV (that keeps the Android build dependency-free — see okf/ALGORITHM_NOTES.md). Pick an MP3 below to convert it first."
+                    text: "The analyzer opens MP3, M4A, FLAC, OGG and other formats directly. Use this to export any of them as a WAV file, e.g. for a DAW."
                     theme_text_color: "Secondary"
                     font_style: "Body2"
                     size_hint_y: None
@@ -162,7 +313,7 @@
                     height: "160dp"
 
                     MDLabel:
-                        text: root.convert_source_name if root.convert_source_name else "No MP3 selected"
+                        text: root.convert_source_name if root.convert_source_name else "No file selected"
                         font_style: "Subtitle1"
 
                     MDLabel:
@@ -178,8 +329,8 @@
                         spacing: "12dp"
 
                         MDRaisedButton:
-                            text: "Choose MP3"
-                            on_release: root.open_mp3_chooser()
+                            text: "Choose file"
+                            on_release: root.open_convert_chooser()
                             disabled: root.convert_busy
                             size_hint_x: 1
 

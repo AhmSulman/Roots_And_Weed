@@ -14,3 +14,6 @@ venv/
 .pytest_cache/
 tests/__pycache__/
 
+
+# Local reference audio (large)
+solaceAm.wav

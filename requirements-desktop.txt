@@ -6,6 +6,15 @@ kivy>=2.3.0
 kivymd>=1.2.0
 numpy>=1.24
 
+# Live microphone key detection (desktop). Android uses AudioRecord via pyjnius.
+sounddevice>=0.4.6
+
+# Audio decoding beyond WAV (desktop). Android uses the OS MediaCodec instead.
+#   soundfile: MP3, FLAC, OGG/Opus, AIFF... (bundles libsndfile)
+#   imageio-ffmpeg: a bundled ffmpeg binary for M4A/AAC, WMA, WebM, everything else
+soundfile>=0.12.1
+imageio-ffmpeg>=0.5
+
 # Real 4-stem separation (desktop only). Demucs needs ffmpeg on PATH for
 # non-WAV input; WAV works without it.
 torch>=2.1
