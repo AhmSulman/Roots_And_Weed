@@ -41,6 +41,94 @@ def test_load_wav_resamples_when_target_differs(wav_factory):
     assert len(y) == pytest.approx(22050, abs=2)
 
 
+def _write_raw_wav(path, samples, sr, tag, bits, extensible=False, extra_chunk=False):
+    """Write a WAV by hand so we can produce formats the stdlib `wave` can't."""
+    import struct
+    n_channels = samples.shape[1] if samples.ndim == 2 else 1
+    flat = samples.reshape(-1)
+    if tag == 3:
+        data = flat.astype("<f4" if bits == 32 else "<f8").tobytes()
+    elif bits == 24:
+        v = np.round(np.clip(flat, -1, 1) * 8388607).astype(np.int32)
+        b = v.astype("<i4").view(np.uint8).reshape(-1, 4)[:, :3]
+        data = b.tobytes()
+    else:
+        data = (np.clip(flat, -1, 1) * 32767).astype("<i2").tobytes()
+    block_align = n_channels * bits // 8
+    if extensible:
+        guid_tail = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+        fmt = struct.pack("<HHIIHH", 0xFFFE, n_channels, sr, sr * block_align, block_align, bits)
+        fmt += struct.pack("<HHI", 22, bits, 0) + struct.pack("<H", tag) + guid_tail
+    else:
+        fmt = struct.pack("<HHIIHH", tag, n_channels, sr, sr * block_align, block_align, bits)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+    if extra_chunk:
+        meta = b"odd"  # odd size exercises the RIFF pad byte
+        body += b"LIST" + struct.pack("<I", len(meta)) + meta + b"\x00"
+    body += b"data" + struct.pack("<I", len(data)) + data
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
+    return str(path)
+
+
+def _tone(sr, duration=0.5, amp=0.5, freq=440.0):
+    t = np.arange(int(sr * duration)) / sr
+    return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float64)
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+def test_load_wav_ieee_float(tmp_path, bits):
+    sig = _tone(48000)
+    path = _write_raw_wav(tmp_path / "f.wav", sig, 48000, tag=3, bits=bits)
+    y, sr = load_wav(path, target_sr=None)
+    assert sr == 48000
+    assert len(y) == len(sig)
+    assert np.allclose(y, sig, atol=1e-6)
+
+
+def test_load_wav_float_stereo_extensible_with_extra_chunk(tmp_path):
+    sig = _tone(48000)
+    stereo = np.stack([sig, -sig * 0.5], axis=1)
+    path = _write_raw_wav(
+        tmp_path / "fx.wav", stereo, 48000, tag=3, bits=32, extensible=True, extra_chunk=True
+    )
+    y, sr = load_wav(path, target_sr=None, mono=False)
+    assert y.shape == stereo.shape
+    assert np.allclose(y, stereo, atol=1e-6)
+    y_mono, sr = load_wav(path, target_sr=22050, mono=True)
+    assert sr == 22050 and y_mono.ndim == 1
+
+
+def test_load_wav_float_out_of_range_is_clipped(tmp_path):
+    sig = np.array([0.0, 1.5, -2.0, np.nan, 0.25])
+    path = _write_raw_wav(tmp_path / "hot.wav", sig, 22050, tag=3, bits=32)
+    y, _ = load_wav(path, target_sr=None)
+    assert np.allclose(y, [0.0, 1.0, -1.0, 0.0, 0.25])
+
+
+def test_load_wav_pcm24(tmp_path):
+    sig = _tone(44100, amp=0.9)
+    path = _write_raw_wav(tmp_path / "p24.wav", sig, 44100, tag=1, bits=24)
+    y, sr = load_wav(path, target_sr=None)
+    assert np.allclose(y, sig, atol=1e-6)
+    assert y.min() < -0.85  # negative samples decode with correct sign
+
+
+def test_load_wav_rejects_non_wav(tmp_path):
+    path = tmp_path / "x.wav"
+    path.write_bytes(b"ID3 not a wav file at all")
+    with pytest.raises(ValueError):
+        load_wav(str(path))
+
+
+def test_analyze_file_accepts_float_wav(tmp_path):
+    sig = _tone(48000, duration=3.0)
+    path = _write_raw_wav(tmp_path / "a.wav", sig, 48000, tag=3, bits=32)
+    result = AudioAnalyzer.analyze_file(path)
+    assert result["sample_rate"] == 22050
+    assert result["duration"] == pytest.approx(3.0, abs=0.01)
+
+
 # -- _resample ------------------------------------------------------------
 
 def test_resample_identity_returns_same_length():
